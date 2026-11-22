@@ -1873,6 +1873,46 @@ RESOURCE-TYPE that USER-NAME has access to. RESOURCE-TYPE is matched against
 the prefix of the resource name. Supports pagination via PAGE and PAGE-SIZE.
 PAGE defaults to 1 and PAGE-SIZE defaults to *DEFAULT-PAGE-SIZE*."))
 
+(defgeneric list-user-resource-ids-of-type (rbac user-name resource-type &key
+                                              permissions page page-size)
+  (:method ((rbac rbac-pg) (user-name string) (resource-type string) &key
+             (permissions '("read")) (page 1) (page-size *default-page-size*))
+    (l:pdebug :in "list-user-resource-ids-of-type"
+      :user-name user-name :resource-type resource-type
+      :permissions permissions :page page :page-size page-size)
+    (let* ((sql (format nil
+                  "select distinct s.id
+                   from users u
+                     join role_users ru on ru.user_id = u.id
+                     join roles r on ru.role_id = r.id
+                     join resource_roles sr on sr.role_id = r.id
+                     join resources s on sr.resource_id = s.id
+                     join role_permissions rp on rp.role_id = r.id
+                     join permissions p on rp.permission_id = p.id
+                   where u.user_name = $1
+                     and s.resource_name like $2
+                     and p.permission_name in (~{~a~^, ~})
+                   order by s.id
+                   limit ~a offset ~a"
+                  (loop for a from 3 to (+ 3 (1- (length permissions)))
+                    collect (format nil "$~d" a))
+                  (* page-size 1)
+                  (* (1- page) page-size)))
+            (like-pattern (format nil "~a:%" resource-type))
+            (params (append (list sql user-name like-pattern) permissions)))
+      (l:pdebug :in "list-user-resource-ids-of-type"
+        :user-name user-name :resource-type resource-type
+        :permissions permissions :page page :page-size page-size :sql sql
+        :params (cdr params))
+      (with-rbac (rbac)
+        (rbac-query params :column))))
+  (:documentation ":public: List the ids of the resources of type
+RESOURCE-TYPE on which USER-NAME holds any of PERMISSIONS.
+RESOURCE-TYPE is matched against the prefix of the resource
+name. Ids are distinct and ordered. Supports pagination via PAGE
+and PAGE-SIZE. PAGE defaults to 1 and PAGE-SIZE defaults to
+*DEFAULT-PAGE-SIZE*."))
+
 
 ;;
 ;; Database initialization

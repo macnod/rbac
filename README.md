@@ -266,7 +266,8 @@ Your project can then use the library via the `RBAC` API.
 <a id="RBAC:PASSWORD-REGEXES%20%28MGL-PAX:ACCESSOR%20RBAC:RBAC%29"></a>
 
 - [accessor] **PASSWORD-REGEXES** *RBAC (:PASSWORD-REGEXES =
- (LIST "^\[\\\\x00-\\\\x7f\]+\$" "\[a-zA-Z\]" "\[-!@#\$%^\&\*()+={}\[\]|:;\<>,.?/~\`\]" "\[0-9\]"))*
+ (LIST "^\[\\\\x00-\\\\x7f\]+\$" "\[a-zA-Z\]" "\[-!@#\$%^\&\*()\\\\+={}\\\\\[\\\\\]|:;\<>,.?/~\`\_\]"
+       "\[0-9\]"))*
 
     List of regular expressions that a valid password must match.
     Every regex in the list must match.
@@ -590,6 +591,18 @@ Accessors and methods for manipulating `RBAC` objects.
     `RESOURCE-TYPE` that `USER-NAME` has access to. `RESOURCE-TYPE` is matched against
     the prefix of the resource name. Supports pagination via `PAGE` and `PAGE-SIZE`.
     `PAGE` defaults to 1 and `PAGE-SIZE` defaults to [`*DEFAULT-PAGE-SIZE*`][df57].
+
+<a id="x-28RBAC-3ALIST-USER-RESOURCE-IDS-OF-TYPE-20GENERIC-FUNCTION-29"></a>
+<a id="RBAC:LIST-USER-RESOURCE-IDS-OF-TYPE%20GENERIC-FUNCTION"></a>
+
+- [generic-function] **LIST-USER-RESOURCE-IDS-OF-TYPE** *RBAC USER-NAME RESOURCE-TYPE &KEY PERMISSIONS PAGE PAGE-SIZE*
+
+    List the ids of the resources of type
+    `RESOURCE-TYPE` on which `USER-NAME` holds any of `PERMISSIONS`.
+    `RESOURCE-TYPE` is matched against the prefix of the resource
+    name. Ids are distinct and ordered. Supports pagination via `PAGE`
+    and `PAGE-SIZE`. `PAGE` defaults to 1 and `PAGE-SIZE` defaults to
+    [`*DEFAULT-PAGE-SIZE*`][df57].
 
 <a id="x-28RBAC-3ALIST-USER-RESOURCE-PERMISSION-NAMES-20GENERIC-FUNCTION-29"></a>
 <a id="RBAC:LIST-USER-RESOURCE-PERMISSION-NAMES%20GENERIC-FUNCTION"></a>

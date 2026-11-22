@@ -1050,6 +1050,69 @@
           :permissions '("create"))))
   (is-false (list-user-resource-names-of-type *rbac* "user-1" "directory")))
 
+(test list-user-resource-ids-of-type
+  (clear-database)
+  (add-role *rbac* "role-1" :permissions '("create" "update" "delete"))
+  (add-role *rbac* "role-2" :permissions '("read"))
+  (add-role *rbac* "role-3" :permissions '("read"))
+  (add-user *rbac* "user-1" "no-email" "password-01" :roles '("role-1"))
+  (add-user *rbac* "user-2" "no-email" "password-02" :roles '("role-2"))
+  (add-user *rbac* "user-3" "no-email" "password-03" :roles '("role-1" "role-2"))
+  (add-user *rbac* "user-4" "no-email" "password-04")
+  (add-resource *rbac* "file:/a-1.txt" :roles '("role-1"))
+  (add-resource *rbac* "file:/b-1.txt" :roles '("role-1"))
+  (add-resource *rbac* "file:/a-2.txt" :roles '("role-2"))
+  (add-resource *rbac* "file:/b-2.txt" :roles '("role-2"))
+  ;; c.txt is reachable through two of user-3's roles (role-1 and
+  ;; role-2) — the distinct pin
+  (add-resource *rbac* "file:/c.txt" :roles '("role-1" "role-2"))
+  (add-resource *rbac* "directory:/a-1/" :roles '("role-1"))
+  (let ((a-1 (get-id *rbac* "resources" "file:/a-1.txt"))
+        (b-1 (get-id *rbac* "resources" "file:/b-1.txt"))
+        (c (get-id *rbac* "resources" "file:/c.txt"))
+        (a-2 (get-id *rbac* "resources" "file:/a-2.txt"))
+        (b-2 (get-id *rbac* "resources" "file:/b-2.txt"))
+        (d-a-1 (get-id *rbac* "resources" "directory:/a-1/")))
+    ;; database ids, not anything parsed from names; distinct and
+    ;; in id order
+    (is (equal (u:safe-sort (list a-1 b-1 c))
+          (list-user-resource-ids-of-type *rbac* "user-1" "file"
+            :permissions '("create"))))
+    ;; a resource reachable through two roles appears once: user-3
+    ;; holds role-1 and role-2, c.txt carries both — five distinct
+    ;; ids, never six
+    (is (equal (u:safe-sort (list a-1 b-1 a-2 b-2 c))
+          (list-user-resource-ids-of-type *rbac* "user-3" "file"
+            :permissions '("create" "read"))))
+    (is (= 5 (length (list-user-resource-ids-of-type *rbac* "user-3"
+                     "file" :permissions '("create" "read")))))
+    ;; wrong permission, wrong type, no roles: NIL
+    (is-false (list-user-resource-ids-of-type *rbac* "user-1" "file"))
+    (is-false (list-user-resource-ids-of-type *rbac* "user-2" "file"
+                :permissions '("create")))
+    (is-false (list-user-resource-ids-of-type *rbac* "user-4" "file"))
+    ;; two :permissions entries mean any-of
+    (is (equal (u:safe-sort (list a-2 b-2 c))
+          (list-user-resource-ids-of-type *rbac* "user-2" "file"
+            :permissions '("create" "read"))))
+    ;; a page size of 2 walks the full set in id order and ends on
+    ;; a short page (user-3: five readable file ids)
+    (let* ((page-size 2)
+           (walk (loop for page from 1
+                   for ids = (list-user-resource-ids-of-type *rbac*
+                                   "user-3" "file"
+                                   :permissions '("create" "read")
+                                   :page page :page-size page-size)
+                   append ids
+                   while (= (length ids) page-size))))
+      (is (equal 5 (length walk)))
+      (is (equal (u:safe-sort (list a-1 b-1 a-2 b-2 c)) walk))
+      (is (equal walk (sort (copy-list walk) #'string<))))
+    ;; the sibling's shape: same join, same predicates, ids only
+    (is (equal (list d-a-1)
+          (list-user-resource-ids-of-type *rbac* "user-1" "directory"
+            :permissions '("create"))))))
+
 ;;; Run tests
 (if *run-tests*
   (progn

@@ -24,9 +24,15 @@ fi
 
 echo
 echo "Starting PosgreSQL"
-docker-compose -f tests/docker-compose-pg.yaml up -d &>/dev/null
-until docker-compose -f tests/docker-compose-pg.yaml exec -it $DB_CONTAINER \
+docker compose -f tests/docker-compose-pg.yaml up -d
+SECONDS=0
+until docker compose -f tests/docker-compose-pg.yaml exec -T $DB_CONTAINER \
   pg_isready -U postgres &>/dev/null; do
+  if (( SECONDS >= 60 )); then
+    echo "ERROR: Timed out waiting for PostgreSQL. Waited ${SECONDS}s." >&2
+    docker compose -f tests/docker-compose-pg.yaml down &>/dev/null
+    exit 1
+  fi
   echo "Waiting for postgres..."
   sleep 1
 done
@@ -45,7 +51,7 @@ REPORT=$( [[ $? -eq 0 ]] && echo "PASS" || echo "FAIL" )
 
 # Stop PostgreSQL
 echo "Stopping and removing database container"
-docker-compose -f tests/docker-compose-pg.yaml down &>/dev/null
+docker compose -f tests/docker-compose-pg.yaml down &>/dev/null
 
 echo
 echo "===> $REPORT <==="
