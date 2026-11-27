@@ -677,23 +677,31 @@ Accessors and methods for manipulating `RBAC` objects.
 
 - [function] **RBAC-QUERY** *SQL-TEMPLATE-AND-PARAMETERS &OPTIONAL (RESULT-TYPE :PLISTS)*
 
-    Converts `SQL-TEMPLATE-AND-PARAMETERS` into a query that returns a
-    list of rows, and executes that query. `SQL-TEMPLATE-AND-PARAMETERS` is a list
-    where the first element is an `SQL` string (optionally with placeholders) and the
-    rest of the elements are values that are used to replace the placeholders in the
-    `SQL` string. This function needs to be called inside of a with-rbac block. Each
-    row in the result is a plist, where the keys represent the field names.
+    Executes a query and returns its rows. `SQL-TEMPLATE-AND-PARAMETERS`
+    is a list where the first element is an `SQL` string (optionally with
+    placeholders) and the rest of the elements are the values for the placeholders.
+    The values are sent to the database as bind parameters, exactly as given.
+    `RESULT-TYPE` selects the shape of the result. With :plists, the default, each
+    row is a plist, where the keys represent the field names. With :column, the
+    result is a list of the values of a single field. With :single, the result is
+    the first field of the first row. The other result types are :plist, :alists,
+    :alist, :str-alists, :str-alist, :lists, :list, :rows, :row, :vectors,
+    :single!, and :none, with the meanings they have in postmodern's query macro.
+    When the database reports a number of rows affected, that number is the second
+    return value. This function needs to be called inside of a with-rbac block.
 
 <a id="x-28RBAC-3ARBAC-QUERY-SINGLE-20FUNCTION-29"></a>
 <a id="RBAC:RBAC-QUERY-SINGLE%20FUNCTION"></a>
 
 - [function] **RBAC-QUERY-SINGLE** *SQL-TEMPLATE-AND-PARAMETERS*
 
-    Converts `SQL-TEMPLATE-AND-PARAMETERS` into a query that returns a
-    single value, and executes that query. `SQL-TEMPLATE-AND-PARAMETERS` is a list
-    where the first element is an `SQL` string (optionally with placeholders) and the
-    rest of the elements are the values that are used to replace the placeholders in
-    the `SQL` string. This function needs to be called inside a with-rbac block.
+    Executes a query and returns a single value, the first field of
+    the first row. `SQL-TEMPLATE-AND-PARAMETERS` is a list where the first element is
+    an `SQL` string (optionally with placeholders) and the rest of the elements are
+    the values for the placeholders. The values are sent to the database as bind
+    parameters, exactly as given. When the database reports a number of rows
+    affected, that number is the second return value. This function needs to be
+    called inside a with-rbac block.
 
 <a id="x-28RBAC-3AREMOVE-PERMISSION-20GENERIC-FUNCTION-29"></a>
 <a id="RBAC:REMOVE-PERMISSION%20GENERIC-FUNCTION"></a>

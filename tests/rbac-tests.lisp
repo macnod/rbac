@@ -275,22 +275,114 @@
     (is (= 1 (db:query "select count(*) from users where user_name = $1"
                *admin* :single)))
     (is (= 1 (rbac-query-single
-               '("select count(*) from users where user_name = $1"
-                  *admin*))))
+               (list "select count(*) from users where user_name = $1"
+                 *admin*))))
     (is (= 1 (rbac-query
-               '("select count(*) from users where user_name = $1"
-                  *admin*)
+               (list "select count(*) from users where user_name = $1"
+                 *admin*)
                :single)))
     (is (equal (list *admin*)
           (rbac-query
-            '("select user_name from users where user_name = $1"
-               *admin*)
+            (list "select user_name from users where user_name = $1"
+              *admin*)
             :column)))
     (is (equal `((:user-name ,*admin* :email "no-email"))
           (rbac-query
-            '("select user_name, email from users where user_name = $1"
-               *admin*)
+            (list "select user_name, email from users where user_name = $1"
+              *admin*)
             :plists)))))
+
+(test rbac-query-result-types
+  (clear-database)
+  (with-rbac (*rbac*)
+    (let ((one (list "select user_name, email from users where user_name = $1"
+                 *admin*))
+           (all (list "select user_name from users order by user_name"))
+           (none (list "select user_name from users where user_name = $1"
+                   "no-such-user")))
+      ;; One row, two fields
+      (is (equal `((:user-name ,*admin* :email "no-email")) (rbac-query one)))
+      (is (equal `(:user-name ,*admin* :email "no-email")
+            (rbac-query one :plist)))
+      (is (equal `(((:user-name . ,*admin*) (:email . "no-email")))
+            (rbac-query one :alists)))
+      (is (equal `((:user-name . ,*admin*) (:email . "no-email"))
+            (rbac-query one :alist)))
+      (is (equal `((("user_name" . ,*admin*) ("email" . "no-email")))
+            (rbac-query one :str-alists)))
+      (is (equal `(("user_name" . ,*admin*) ("email" . "no-email"))
+            (rbac-query one :str-alist)))
+      (is (equal `((,*admin* "no-email")) (rbac-query one :lists)))
+      (is (equal `((,*admin* "no-email")) (rbac-query one :rows)))
+      (is (equal `(,*admin* "no-email") (rbac-query one :list)))
+      (is (equal `(,*admin* "no-email") (rbac-query one :row)))
+      (is (equalp (vector (vector *admin* "no-email"))
+            (rbac-query one :vectors)))
+      (is (null (rbac-query one :none)))
+      ;; Several rows, one field, no parameters
+      (is (equal *base-users* (rbac-query all :column)))
+      (is (equal (car *base-users*) (rbac-query all :single)))
+      (is (equal (car *base-users*) (rbac-query-single all)))
+      (signals db:database-error (rbac-query all :single!))
+      ;; No rows
+      (is (null (rbac-query none)))
+      (is (null (rbac-query none :column)))
+      (is (null (rbac-query none :single)))
+      (signals db:database-error (rbac-query none :single!))
+      ;; Not a result type
+      (signals error (rbac-query all :json-strs)))))
+
+(test rbac-query-rows-affected
+  (clear-database)
+  (with-rbac (*rbac*)
+    (let ((update "update users set email = email where user_name = $1"))
+      (is (equal '(nil 1)
+            (multiple-value-list (rbac-query (list update *admin*)))))
+      (is (equal '(nil 0)
+            (multiple-value-list (rbac-query (list update "no-such-user")))))
+      (is (equal '(nil 0)
+            (multiple-value-list
+              (rbac-query
+                (list "update users set email = email where false")))))
+      (is (equal '(1 1)
+            (multiple-value-list
+              (rbac-query-single
+                (list "select count(*) from users where user_name = $1"
+                  *admin*))))))))
+
+(test rbac-query-parameters-are-values
+  (clear-database)
+  (with-rbac (*rbac*)
+    ;; A list is one value, an array. It is not evaluated.
+    (is (equalp (vector "a" "b")
+          (rbac-query-single (list "select $1::text[]" (list "a" "b")))))
+    ;; A result type among the parameters is one parameter too many.
+    (signals db:database-error
+      (rbac-query-single
+        (list "select count(*) from users where user_name = $1"
+          *admin* :single)))
+    ;; A symbol is not looked up as a variable: cl-postgres rejects it on the
+    ;; client with a simple-error, not with the database-error of a bad query.
+    (signals simple-error
+      (rbac-query-single (list "select $1::text" '*admin*)))))
+
+(test rbac-query-many-parameters
+  (clear-database)
+  (with-rbac (*rbac*)
+    (let* ((count 20000)
+            (sql (format nil
+                   "select count(*) from users where id in (~{$~d~^, ~})"
+                   (loop for i from 1 to count collect i)))
+            (ids (loop for i from 1 to count
+                   collect (format nil "00000000-0000-4000-8000-~12,'0x" i)))
+            (start (get-internal-real-time))
+            (matches (rbac-query-single (cons sql ids)))
+            (seconds (/ (- (get-internal-real-time) start)
+                       internal-time-units-per-second)))
+      (is (= 0 matches))
+      (is (< seconds 3)
+        "A statement with ~d parameters took ~,1f seconds."
+        count seconds))))
 
 (test utils
   (is (equal "cats" (rbac::plural "cat")))

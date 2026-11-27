@@ -409,24 +409,121 @@ message that consists the strings in ERRORS, separated by spaces."
       (error (format nil "Error~p: ~{~a~^ ~}"
                (length errors) (reverse errors))))))
 
-(defun rbac-query-single (sql-template-and-parameters)
-  ":public: Converts SQL-TEMPLATE-AND-PARAMETERS into a query that returns a
-single value, and executes that query. SQL-TEMPLATE-AND-PARAMETERS is a list
-where the first element is an SQL string (optionally with placeholders) and the
-rest of the elements are the values that are used to replace the placeholders in
-the SQL string. This function needs to be called inside a with-rbac block."
-  (eval (cons 'db:query (append sql-template-and-parameters (list :single)))))
+(defparameter *result-types*
+  '((:none pg:ignore-row-reader :all)
+     (:lists pg:list-row-reader :all)
+     (:rows pg:list-row-reader :all)
+     (:list pg:list-row-reader :first)
+     (:row pg:list-row-reader :first)
+     (:vectors pg:vector-row-reader :all)
+     (:alists symbol-alist-row-reader :all)
+     (:alist symbol-alist-row-reader :first)
+     (:str-alists pg:alist-row-reader :all)
+     (:str-alist pg:alist-row-reader :first)
+     (:plists symbol-plist-row-reader :all)
+     (:plist symbol-plist-row-reader :first)
+     (:column column-row-reader :all)
+     (:single column-row-reader :first)
+     (:single! column-row-reader :only))
+  ":private: The result types that rbac-query accepts. Each entry holds a result
+type, the row reader that builds the rows, and which of those rows the caller
+receives: :all of them, the :first one, or the :only one. The result types and
+their meanings are those of postmodern's query macro.")
+
+(defun field-keys (fields)
+  ":private: Returns one keyword for each field description in FIELDS, made from
+the field's name the way postmodern makes it: upcased, with underscores turned
+into dashes."
+  (map 'list
+    (lambda (field) (db:from-sql-name (pg:field-name field)))
+    fields))
+
+;; Row readers. cl-postgres calls a row reader to turn the rows of a result
+;; into Lisp data. These three are the readers of the same names in
+;; postmodern, which does not export them.
+
+(pg:def-row-reader symbol-plist-row-reader (fields)
+  (loop with keys = (field-keys fields)
+    while (pg:next-row)
+    collect (loop for field across fields
+              for key in keys
+              collect key
+              collect (pg:next-field field))))
+
+(pg:def-row-reader symbol-alist-row-reader (fields)
+  (loop with keys = (field-keys fields)
+    while (pg:next-row)
+    collect (loop for field across fields
+              for key in keys
+              collect (cons key (pg:next-field field)))))
+
+(pg:def-row-reader column-row-reader (fields)
+  (assert (= (length fields) 1))
+  (loop while (pg:next-row)
+    collect (pg:next-field (elt fields 0))))
+
+(defun find-result-type (result-type)
+  ":private: Returns a list with the row reader and the row selection for
+RESULT-TYPE. Signals an error when RESULT-TYPE is not in *result-types*."
+  (or (cdr (assoc result-type *result-types*))
+    (error "Invalid result type ~s. Valid result types: ~{~s~^, ~}."
+      result-type (mapcar #'car *result-types*))))
+
+(defun execute-sql (sql parameters row-reader)
+  ":private: Runs SQL on the connection of the enclosing with-rbac block and
+reads the result with ROW-READER. PARAMETERS is a list with one value for each
+placeholder in SQL. The values are sent to the database as bind parameters,
+exactly as given, and are never evaluated. Returns what ROW-READER returns and,
+when the database reports one, the number of rows affected."
+  (if parameters
+    (progn
+      (pg:prepare-query db:*database* "" sql parameters)
+      (pg:exec-prepared db:*database* "" parameters row-reader))
+    (pg:exec-query db:*database* sql row-reader)))
+
+(defun select-rows (rows selection)
+  ":private: Returns the part of ROWS that SELECTION names: :all returns ROWS,
+:first returns the first row, and :only returns the first row after checking
+that it is the only one."
+  (ecase selection
+    (:all rows)
+    (:first (car rows))
+    (:only
+      (unless (= (length rows) 1)
+        (error 'pg:database-error
+          :message (format nil "Query for a single row returned ~a rows."
+                     (length rows))))
+      (car rows))))
 
 (defun rbac-query (sql-template-and-parameters &optional (result-type :plists))
-  ":public: Converts SQL-TEMPLATE-AND-PARAMETERS into a query that returns a
-list of rows, and executes that query. SQL-TEMPLATE-AND-PARAMETERS is a list
-where the first element is an SQL string (optionally with placeholders) and the
-rest of the elements are values that are used to replace the placeholders in the
-SQL string. This function needs to be called inside of a with-rbac block. Each
-row in the result is a plist, where the keys represent the field names."
-  (eval (cons 'db:query (append
-                          sql-template-and-parameters
-                          (list result-type)))))
+  ":public: Executes a query and returns its rows. SQL-TEMPLATE-AND-PARAMETERS
+is a list where the first element is an SQL string (optionally with
+placeholders) and the rest of the elements are the values for the placeholders.
+The values are sent to the database as bind parameters, exactly as given.
+RESULT-TYPE selects the shape of the result. With :plists, the default, each
+row is a plist, where the keys represent the field names. With :column, the
+result is a list of the values of a single field. With :single, the result is
+the first field of the first row. The other result types are :plist, :alists,
+:alist, :str-alists, :str-alist, :lists, :list, :rows, :row, :vectors,
+:single!, and :none, with the meanings they have in postmodern's query macro.
+When the database reports a number of rows affected, that number is the second
+return value. This function needs to be called inside of a with-rbac block."
+  (destructuring-bind (row-reader selection) (find-result-type result-type)
+    (multiple-value-bind (rows affected)
+      (execute-sql (car sql-template-and-parameters)
+        (cdr sql-template-and-parameters) row-reader)
+      (let ((result (select-rows rows selection)))
+        (if affected (values result affected) result)))))
+
+(defun rbac-query-single (sql-template-and-parameters)
+  ":public: Executes a query and returns a single value, the first field of
+the first row. SQL-TEMPLATE-AND-PARAMETERS is a list where the first element is
+an SQL string (optionally with placeholders) and the rest of the elements are
+the values for the placeholders. The values are sent to the database as bind
+parameters, exactly as given. When the database reports a number of rows
+affected, that number is the second return value. This function needs to be
+called inside a with-rbac block."
+  (rbac-query sql-template-and-parameters :single))
 
 (defun plural (string)
   ":private: Adds 's' to STRING, unless STRING already ends with 's'."
@@ -1310,7 +1407,7 @@ function will make the following concrete assumptions:
         :table-2 table-2 :name-2 name-2 :id-2 id-2
         :sql sql)
       (with-rbac (rbac)
-        (rbac-query-single (list sql id-1 id-2 :single)))))
+        (rbac-query-single (list sql id-1 id-2)))))
   (:documentation ":private: Inserts a row into a link table that has fields that
 reference TABLE-1 and TABLE-2, creating a new link between rows in TABLE-1 and
 TABLE-2. The rows are given by ID-1 and ID-2. The name of the table that

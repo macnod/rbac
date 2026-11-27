@@ -7,7 +7,8 @@
     (:u :dc-eclectic)
     (:re :ppcre)
     (:l :p-log)
-    (:db :postmodern))
+    (:db :postmodern)
+    (:pg :cl-postgres))
   (:export
     *admin*
     *default-page-size*
